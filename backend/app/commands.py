@@ -6,6 +6,16 @@ from .models import db, User, Admin, Category
 DEFAULT_CATEGORIES=['Telefon aksessuarlari','Quloqchinlar','Zaryadlovchilar',"Telefon g'iloflari",'Smart soatlar','Bluetooth qurilmalar','Kompyuter aksessuarlari','Boshqa mahsulotlar']
 
 def register_commands(app):
+    @app.cli.command('telegram-set-webhook')
+    def telegram_set_webhook():
+        """Register and verify the public Telegram Bot API webhook."""
+        from .telegram import configure_webhook
+        try:
+            info = configure_webhook()
+        except RuntimeError as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(f"Telegram webhook verified: {info.get('url')}")
+
     @app.cli.command('seed')
     def seed():
         """Create the starter category catalog idempotently."""

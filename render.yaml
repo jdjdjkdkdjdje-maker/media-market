@@ -6,8 +6,8 @@ services:
     plan: starter
     buildCommand: pip install -r requirements.txt
     preDeployCommand: flask --app wsgi db upgrade && flask --app wsgi seed && flask --app wsgi seed-admin
-    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 wsgi:app
-    healthCheckPath: /api/health
+    startCommand: flask --app wsgi telegram-set-webhook && gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 wsgi:app
+    healthCheckPath: /health
     disk:
       name: media-market-uploads
       mountPath: /opt/render/project/src/backend/uploads
@@ -30,13 +30,15 @@ services:
       - key: ADMIN_PASSWORD
         sync: false
       - key: OTP_MODE
-        value: eskiz
-      - key: ESKIZ_EMAIL
+        value: telegram
+      - key: TELEGRAM_BOT_TOKEN
         sync: false
-      - key: ESKIZ_PASSWORD
+      - key: TELEGRAM_BOT_USERNAME
         sync: false
-      - key: ESKIZ_FROM
-        value: '4546'
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: TELEGRAM_WEBHOOK_URL
+        sync: false
       - key: OTP_TTL_SECONDS
         value: '300'
       - key: OTP_RESEND_SECONDS
