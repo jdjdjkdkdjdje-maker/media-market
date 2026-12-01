@@ -55,10 +55,25 @@ jobs:
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
         run: |
+          set +e
           if [ -n "$API_BASE_URL" ]; then
-            flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL"
+            flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL" > build-report.txt 2>&1
           else
-            flutter build apk --release
+            flutter build apk --release > build-report.txt 2>&1
+          fi
+          result=$?
+          cat build-report.txt
+          if [ "$result" -ne 0 ]; then
+            {
+              echo '### Android build diagnostics'
+              echo '```text'
+              cat build-report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            while IFS= read -r line; do
+              [ -z "$line" ] || echo "::error::$line"
+            done < build-report.txt
+            exit "$result"
           fi
       - name: Name APK
         run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Media-Market.apk
