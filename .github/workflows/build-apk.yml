@@ -57,9 +57,9 @@ jobs:
         run: |
           set +e
           if [ -n "$API_BASE_URL" ]; then
-            flutter build apk --release --dart-define=API_BASE_URL="$API_BASE_URL" > build-report.txt 2>&1
+            flutter build apk --release --verbose --dart-define=API_BASE_URL="$API_BASE_URL" > build-report.txt 2>&1
           else
-            flutter build apk --release > build-report.txt 2>&1
+            flutter build apk --release --verbose > build-report.txt 2>&1
           fi
           result=$?
           cat build-report.txt
