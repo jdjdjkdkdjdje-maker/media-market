@@ -9,8 +9,25 @@ cp "$SCAFFOLD/scaffold/android/gradle/wrapper/gradle-wrapper.properties" "$ROOT/
 cp "$SCAFFOLD/scaffold/android/gradlew" "$ROOT/android_app/android/gradlew"
 cp "$SCAFFOLD/scaffold/android/gradlew.bat" "$ROOT/android_app/android/gradlew.bat"
 # Keep the checked-in app IDs and sources, but use the plugin/repository setup
-# and Gradle versions generated for the Flutter SDK selected by CI.
-cp "$SCAFFOLD/scaffold/android/settings.gradle" "$ROOT/android_app/android/settings.gradle"
-cp "$SCAFFOLD/scaffold/android/build.gradle" "$ROOT/android_app/android/build.gradle"
+# and Gradle versions generated for the Flutter SDK selected by CI. Flutter may
+# generate either Groovy or Kotlin DSL project scripts depending on its version.
+copy_gradle_script() {
+  local name="$1"
+  local source="$SCAFFOLD/scaffold/android/$name.gradle"
+  local target="$ROOT/android_app/android/$name.gradle"
+  if [[ -f "$source" ]]; then
+    cp "$source" "$target"
+    rm -f "$ROOT/android_app/android/$name.gradle.kts"
+  elif [[ -f "$SCAFFOLD/scaffold/android/$name.gradle.kts" ]]; then
+    cp "$SCAFFOLD/scaffold/android/$name.gradle.kts" "$ROOT/android_app/android/$name.gradle.kts"
+    rm -f "$target"
+  else
+    echo "Flutter scaffold is missing $name Gradle settings" >&2
+    find "$SCAFFOLD/scaffold/android" -maxdepth 2 -type f -print >&2
+    return 1
+  fi
+}
+copy_gradle_script settings
+copy_gradle_script build
 cp "$SCAFFOLD/scaffold/android/gradle.properties" "$ROOT/android_app/android/gradle.properties"
 chmod +x "$ROOT/android_app/android/gradlew"
