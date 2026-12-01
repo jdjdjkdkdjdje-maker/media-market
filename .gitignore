@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.db
+backend/uploads/*
+!backend/uploads/.gitkeep
+.pytest_cache/
+# Flutter
+.dart_tool/
+.packages
+.pub-cache/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+android_app/.metadata
+android_app/android/local.properties
+android_app/android/key.properties
+*.jks
+*.keystore
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

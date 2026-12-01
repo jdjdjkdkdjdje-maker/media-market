@@ -1,0 +1,68 @@
+services:
+  - type: web
+    name: media-market-api
+    runtime: python
+    rootDir: backend
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    preDeployCommand: flask --app wsgi db upgrade && flask --app wsgi seed && flask --app wsgi seed-admin
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 wsgi:app
+    healthCheckPath: /api/health
+    disk:
+      name: media-market-uploads
+      mountPath: /opt/render/project/src/backend/uploads
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: media-market-db
+          property: connectionString
+      - key: FLASK_ENV
+        value: production
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_PHONE
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: OTP_MODE
+        value: eskiz
+      - key: ESKIZ_EMAIL
+        sync: false
+      - key: ESKIZ_PASSWORD
+        sync: false
+      - key: ESKIZ_FROM
+        value: '4546'
+      - key: OTP_TTL_SECONDS
+        value: '300'
+      - key: OTP_RESEND_SECONDS
+        value: '60'
+      - key: OTP_MAX_ATTEMPTS
+        value: '5'
+      - key: PAYME_MERCHANT_ID
+        sync: false
+      - key: PAYME_SECRET_KEY
+        sync: false
+      - key: PAYME_TEST_MODE
+        value: 'true'
+      - key: CLICK_MERCHANT_ID
+        sync: false
+      - key: CLICK_SERVICE_ID
+        sync: false
+      - key: CLICK_SECRET_KEY
+        sync: false
+      - key: CLICK_CHECKOUT_URL
+        sync: false
+      - key: CLICK_TEST_MODE
+        value: 'true'
+      - key: CORS_ORIGINS
+        value: '*'
+databases:
+  - name: media-market-db
+    plan: basic-256mb
+    databaseName: media_market
+    user: media_market
