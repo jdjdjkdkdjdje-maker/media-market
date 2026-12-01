@@ -64,15 +64,19 @@ jobs:
           result=$?
           cat build-report.txt
           if [ "$result" -ne 0 ]; then
+            diagnostics=$(mktemp)
+            if ! grep -n -A 100 -E 'FAILURE: Build failed|What went wrong:|Execution failed for task' build-report.txt > "$diagnostics"; then
+              tail -n 100 build-report.txt > "$diagnostics"
+            fi
             {
               echo '### Android build diagnostics'
               echo '```text'
-              cat build-report.txt
+              cat "$diagnostics"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             while IFS= read -r line; do
               [ -z "$line" ] || echo "::error::$line"
-            done < build-report.txt
+            done < "$diagnostics"
             exit "$result"
           fi
       - name: Name APK
