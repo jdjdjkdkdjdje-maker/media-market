@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" role="img" aria-labelledby="title desc">
+  <title id="title">MEDIA MARKET</title>
+  <desc id="desc">Monochrome MEDIA MARKET wordmark with an electronics shopping bag monogram.</desc>
+  <rect x="8" y="8" width="144" height="144" rx="38" fill="#111111"/>
+  <path d="M48 66h64l-5 57H53l-5-57Z" fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M65 67v-9a15 15 0 0 1 30 0v9" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+  <path d="M62 106V83l12 13 12-13v23" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <circle cx="103" cy="107" r="4.5" fill="#d9fb65"/>
+  <text x="184" y="83" fill="#111111" font-family="Arial,Helvetica,sans-serif" font-size="39" font-weight="700" letter-spacing="5">MEDIA</text>
+  <text x="184" y="128" fill="#111111" font-family="Arial,Helvetica,sans-serif" font-size="39" font-weight="400" letter-spacing="5">MARKET</text>
+</svg>
