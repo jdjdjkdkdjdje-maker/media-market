@@ -20,6 +20,8 @@ def otp_digest(phone, code):
 
 @bp.post('/otp')
 def request_otp():
+    if os.getenv('OTP_MODE', '').lower() == 'telegram':
+        return jsonify(error='SMS OTP is disabled. Use /api/auth/telegram/start for Telegram verification.'), 503
     data = request.get_json(silent=True) or {}
     phone = normalize_phone(data.get('phone'))
     if not phone: return jsonify(error='Phone must be in international format, for example +998901234567'), 400
@@ -51,6 +53,8 @@ def request_otp():
 
 @bp.post('/verify')
 def verify_otp():
+    if os.getenv('OTP_MODE', '').lower() == 'telegram':
+        return jsonify(error='Use /api/auth/telegram/verify for Telegram verification.'), 503
     data = request.get_json(silent=True) or {}
     phone = normalize_phone(data.get('phone'))
     code = str(data.get('code', ''))

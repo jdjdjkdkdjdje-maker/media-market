@@ -24,7 +24,9 @@ class EskizSmsProvider(SmsProvider):
             raise SmsProviderError('Could not send SMS through Eskiz') from exc
 
 def get_sms_provider():
-    mode = os.getenv('OTP_MODE', 'console').lower()
+    mode = os.getenv('OTP_MODE', 'telegram').lower()
+    if mode == 'telegram':
+        raise SmsProviderError('SMS OTP is disabled. Use POST /api/auth/telegram/start for Telegram verification.')
     if mode == 'console' and os.getenv('FLASK_ENV', 'development') != 'production': return ConsoleSmsProvider()
     if mode == 'eskiz': return EskizSmsProvider()
-    raise SmsProviderError('SMS provider not configured. Set OTP_MODE=eskiz with valid credentials.')
+    raise SmsProviderError('OTP provider is not configured. Use OTP_MODE=telegram or configure Eskiz explicitly.')

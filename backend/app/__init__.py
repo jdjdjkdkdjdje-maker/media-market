@@ -3,6 +3,8 @@ import secrets
 from pathlib import Path
 from datetime import timedelta
 from flask import Flask, jsonify, redirect, send_from_directory
+from sqlalchemy import text
+from werkzeug.exceptions import HTTPException
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
@@ -53,10 +55,12 @@ def create_app(test_config=None):
     from .routes.store import bp as store_bp
     from .routes.admin import bp as admin_bp
     from .routes.payments import bp as payments_bp
+    from .telegram import bp as telegram_bp
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(store_bp, url_prefix='/api')
     app.register_blueprint(admin_bp, url_prefix='/api/admin')
     app.register_blueprint(payments_bp, url_prefix='/api/payments')
+    app.register_blueprint(telegram_bp)
 
     admin_dir = Path(__file__).resolve().parents[2] / 'admin'
 
@@ -77,9 +81,16 @@ def create_app(test_config=None):
     def uploaded_file(filename):
         return send_from_directory(os.getenv('UPLOAD_FOLDER', 'uploads'), filename)
 
+    @app.get('/health')
     @app.get('/api/health')
     def health():
-        return {'status': 'ok', 'service': 'MEDIA MARKET API'}
+        try:
+            db.session.execute(text('SELECT 1'))
+            return jsonify(status='ok', service='MEDIA MARKET API', database='ok'), 200
+        except Exception:
+            db.session.rollback()
+            app.logger.exception('Health check database query failed')
+            return jsonify(status='error', service='MEDIA MARKET API', database='unavailable'), 503
 
     @app.get('/api/docs')
     def docs():
@@ -89,7 +100,7 @@ def create_app(test_config=None):
             'documentation': '/README.md (repository) or docs/API.md',
             'authentication': 'Bearer JWT; admin routes also require a provisioned Admin record.',
             'endpoints': [
-                'POST /api/auth/otp', 'POST /api/auth/verify', 'POST /api/auth/admin-login', 'GET/PATCH /api/auth/me', 'POST /api/auth/logout',
+                'POST /api/auth/otp', 'POST /api/auth/verify', 'POST /api/auth/telegram/start', 'GET /api/auth/telegram/status', 'POST /api/auth/telegram/verify', 'POST /api/auth/telegram/resend', 'POST /api/auth/admin-login', 'GET/PATCH /api/auth/me', 'POST /api/auth/logout', 'POST /api/telegram/webhook', 'GET /health',
                 'GET /api/products', 'GET /api/products/{id}', 'GET /api/categories',
                 'GET/POST /api/favorites', 'DELETE /api/favorites/{product_id}',
                 'GET/POST /api/cart', 'POST /api/cart/items', 'PATCH/DELETE /api/cart/items/{product_id}',
@@ -100,6 +111,10 @@ def create_app(test_config=None):
                 'GET /api/health'
             ]
         }), 200
+
+    @app.errorhandler(HTTPException)
+    def http_error(error):
+        return jsonify(error=error.description or 'HTTP request failed'), error.code
 
     @app.errorhandler(404)
     def not_found(_):

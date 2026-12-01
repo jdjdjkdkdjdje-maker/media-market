@@ -58,9 +58,30 @@ class Api {
     } catch (_) {
       throw ApiException('Tarmoqqa ulanib bo‘lmadi. Internet va API manzilini tekshiring.');
     }
-    final decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body) as Map<String, dynamic>;
+    Map<String, dynamic> decoded;
+    try {
+      final value = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+      if (value is Map<String, dynamic>) {
+        decoded = value;
+      } else {
+        decoded = <String, dynamic>{};
+      }
+    } on FormatException {
+      final status = response.statusCode;
+      final message = status < 200 || status >= 300
+          ? 'Server kutilmagan formatda javob berdi (HTTP $status). API manzilini tekshiring.'
+          : 'Server JSON javob qaytarmadi. API manzili yoki server holatini tekshiring.';
+      throw ApiException(message, statusCode: status);
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(decoded['error']?.toString() ?? 'Server xatosi', statusCode: response.statusCode);
+      final error = decoded['error']?.toString();
+      final message = error == null || error.isEmpty
+          ? 'Server xatosi (HTTP ${response.statusCode}). Qayta urinib ko‘ring.'
+          : error;
+      throw ApiException(message, statusCode: response.statusCode);
+    }
+    if (decoded.isEmpty && response.body.trim().isNotEmpty) {
+      throw ApiException('Server javobi JSON obyekt ko‘rinishida emas. API manzilini tekshiring.', statusCode: response.statusCode);
     }
     return decoded;
   }
