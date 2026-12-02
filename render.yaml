@@ -38,7 +38,7 @@ services:
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
       - key: TELEGRAM_WEBHOOK_URL
-        value: https://media-market-api.onrender.com/api/telegram/webhook
+        value: https://media-market-qjky.onrender.com/api/telegram/webhook
       - key: OTP_TTL_SECONDS
         value: '300'
       - key: OTP_RESEND_SECONDS
