@@ -6,7 +6,7 @@ services:
     plan: starter
     buildCommand: pip install -r requirements.txt
     preDeployCommand: flask --app wsgi db upgrade && flask --app wsgi seed && flask --app wsgi seed-admin
-    startCommand: flask --app app:create_app telegram-set-webhook && gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 'app:create_app()'
+    startCommand: flask --app wsgi db upgrade && flask --app wsgi telegram-set-webhook && gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 'wsgi:app'
     healthCheckPath: /health
     disk:
       name: media-market-uploads

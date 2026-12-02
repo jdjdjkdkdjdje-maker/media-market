@@ -3,7 +3,7 @@ import secrets
 from pathlib import Path
 from datetime import timedelta
 from flask import Flask, jsonify, redirect, send_from_directory
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from werkzeug.exceptions import HTTPException
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
@@ -16,16 +16,20 @@ migrate = Migrate()
 
 def create_app(test_config=None):
     app = Flask(__name__)
-    database_url = os.getenv('DATABASE_URL', 'sqlite:///media_market.db')
-    if os.getenv('FLASK_ENV') == 'production':
-        secret = os.getenv('SECRET_KEY', '')
-        jwt_secret = os.getenv('JWT_SECRET', '')
-        if len(secret) < 32 or len(jwt_secret) < 32 or secret == jwt_secret:
-            raise RuntimeError('Production requires distinct SECRET_KEY and JWT_SECRET values of at least 32 characters.')
+    database_url = os.getenv('DATABASE_URL') or 'sqlite:///media_market.db'
+    production = (
+        os.getenv('FLASK_ENV', '').lower() == 'production'
+        or os.getenv('RENDER', '').lower() == 'true'
+    )
     if database_url.startswith('postgres://'):
         database_url = database_url.replace('postgres://', 'postgresql+psycopg://', 1)
     elif database_url.startswith('postgresql://'):
         database_url = database_url.replace('postgresql://', 'postgresql+psycopg://', 1)
+    if production:
+        secret = os.getenv('SECRET_KEY', '')
+        jwt_secret = os.getenv('JWT_SECRET', '')
+        if len(secret) < 32 or len(jwt_secret) < 32 or secret == jwt_secret:
+            raise RuntimeError('Production requires distinct SECRET_KEY and JWT_SECRET values of at least 32 characters.')
     app.config.update(
         SECRET_KEY=os.getenv('SECRET_KEY') or secrets.token_hex(32),
         JWT_SECRET_KEY=os.getenv('JWT_SECRET') or secrets.token_hex(32),
@@ -37,6 +41,18 @@ def create_app(test_config=None):
     )
     if test_config:
         app.config.update(test_config)
+
+    configured_database_url = str(app.config['SQLALCHEMY_DATABASE_URI'])
+    if production and not app.testing and not configured_database_url.startswith('postgresql+psycopg://'):
+        raise RuntimeError(
+            'Render production requires its PostgreSQL DATABASE_URL (Psycopg 3); '
+            'refusing to start against ephemeral SQLite. Check the Render Blueprint database binding.'
+        )
+    if configured_database_url.startswith('sqlite:') and ':memory:' not in configured_database_url:
+        # Flask-SQLAlchemy resolves relative SQLite URLs under instance_path.
+        # Ensure local development and CLI migration commands can create that file.
+        Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)
@@ -86,10 +102,19 @@ def create_app(test_config=None):
     def health():
         try:
             db.session.execute(text('SELECT 1'))
+            expected_tables = set(db.metadata.tables)
+            present_tables = set(inspect(db.engine).get_table_names())
+            missing_tables = sorted(expected_tables - present_tables)
+            if missing_tables:
+                app.logger.error('Database schema is incomplete; missing tables: %s', ', '.join(missing_tables))
+                return jsonify(
+                    status='error', service='MEDIA MARKET API', database='schema_incomplete',
+                    missing_tables=missing_tables,
+                ), 503
             return jsonify(status='ok', service='MEDIA MARKET API', database='ok'), 200
         except Exception:
             db.session.rollback()
-            app.logger.exception('Health check database query failed')
+            app.logger.exception('Health check database/schema query failed')
             return jsonify(status='error', service='MEDIA MARKET API', database='unavailable'), 503
 
     @app.get('/api/docs')
