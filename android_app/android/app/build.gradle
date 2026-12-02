@@ -27,6 +27,7 @@ android {
             // CI produces an installable, unsigned-by-store APK; configure a private upload key for Play release signing.
             signingConfig signingConfigs.debug
             minifyEnabled false
+            shrinkResources false
         }
     }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -47,45 +49,268 @@ class WelcomeScreen extends StatefulWidget {
 class _WelcomeScreenState extends State<WelcomeScreen> {
   bool registering = false, codeSent = false, busy = false;
   final phone = TextEditingController(), code = TextEditingController(), name = TextEditingController();
-  String? error; int resendSeconds = 0;
-  Future<void> sendCode() async {
-    setState(() {busy = true; error = null;});
-    try {
-      final normalized = phone.text.trim();
-      final result = await Api.instance.post('/auth/otp', {'phone': normalized, 'purpose': registering ? 'register' : 'login'});
-      if (!mounted) return;
-      setState(() {codeSent = true; resendSeconds = (result['resend_after'] as num?)?.toInt() ?? 60;});
-      _tick();
-    } catch (e) { if (mounted) setState(() => error = e.toString()); }
-    finally { if (mounted) setState(() => busy = false); }
+  String? error, challengeId, telegramUrl, telegramState;
+  int resendSeconds = 0;
+  Timer? resendTimer, statusTimer;
+
+  @override
+  void dispose() {
+    resendTimer?.cancel();
+    statusTimer?.cancel();
+    phone.dispose();
+    code.dispose();
+    name.dispose();
+    super.dispose();
   }
-  void _tick() async { while (mounted && resendSeconds > 0) { await Future<void>.delayed(const Duration(seconds: 1)); if (!mounted) return; setState(() => resendSeconds--); } }
-  Future<void> verify() async {
-    setState(() {busy = true; error = null;});
+
+  void startCountdown(int seconds) {
+    resendTimer?.cancel();
+    setState(() => resendSeconds = seconds);
+    resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || resendSeconds <= 1) {
+        timer.cancel();
+        if (mounted) setState(() => resendSeconds = 0);
+      } else {
+        setState(() => resendSeconds--);
+      }
+    });
+  }
+
+  void watchTelegramStatus() {
+    statusTimer?.cancel();
+    statusTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      final id = challengeId;
+      if (!mounted || id == null || !codeSent) return;
+      try {
+        final response = await Api.instance.request('GET', '/auth/telegram/status', query: {'challenge_id': id});
+        if (mounted) setState(() => telegramState = response['state']?.toString());
+      } catch (_) {
+        // A temporary status-poll failure must not interrupt OTP entry.
+      }
+    });
+  }
+
+  Future<void> openTelegram() async {
+    final target = telegramUrl;
+    if (target == null) return;
+    final opened = await launchUrl(Uri.parse(target), mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
+      setState(() => error = 'Telegram ochilmadi. Telegram o‘rnatilganini tekshiring yoki qayta urinib ko‘ring.');
+    }
+  }
+
+  Future<void> sendCode() async {
+    final normalized = phone.text.trim();
+    if (!RegExp(r'^\+998\d{9}$').hasMatch(normalized)) {
+      setState(() => error = 'Telefonni +998901234567 formatida kiriting.');
+      return;
+    }
+    if (registering && name.text.trim().length < 2) {
+      setState(() => error = 'Iltimos, ism-sharifingizni kiriting.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
     try {
-      final result = await Api.instance.post('/auth/verify', {'phone': phone.text.trim(), 'code': code.text.trim(), 'purpose': registering ? 'register' : 'login', if (registering) 'full_name': name.text.trim()});
+      final result = await Api.instance.post('/auth/telegram/start', {
+        'phone': normalized,
+        'purpose': registering ? 'register' : 'login',
+        if (registering) 'full_name': name.text.trim(),
+      });
+      if (!mounted) return;
+      setState(() {
+        challengeId = result['challenge_id']?.toString();
+        telegramUrl = result['telegram_url']?.toString();
+        telegramState = 'waiting_start';
+        codeSent = true;
+        code.clear();
+      });
+      startCountdown((result['resend_after'] as num?)?.toInt() ?? 60);
+      watchTelegramStatus();
+      await openTelegram();
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> resendCode() async {
+    final id = challengeId;
+    if (id == null || resendSeconds > 0 || busy) return;
+    setState(() { busy = true; error = null; });
+    try {
+      final result = await Api.instance.post('/auth/telegram/resend', {
+        'challenge_id': id,
+        'phone': phone.text.trim(),
+      });
+      if (!mounted) return;
+      setState(() {
+        telegramUrl = result['telegram_url']?.toString();
+        telegramState = 'waiting_start';
+        code.clear();
+      });
+      startCountdown((result['resend_after'] as num?)?.toInt() ?? 60);
+      await openTelegram();
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> verify() async {
+    final id = challengeId;
+    if (id == null) return;
+    setState(() { busy = true; error = null; });
+    try {
+      final result = await Api.instance.post('/auth/telegram/verify', {
+        'challenge_id': id,
+        'phone': phone.text.trim(),
+        'code': code.text.trim(),
+      });
       await Api.instance.saveToken(result['access_token'] as String);
       if (!mounted) return;
+      resendTimer?.cancel();
+      statusTimer?.cancel();
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          icon: const Icon(Icons.verified_outlined, color: ink, size: 34),
+          title: const Text('Tasdiq muvaffaqiyatli'),
+          content: const Text('Telegram akkauntingiz tasdiqlandi. MEDIA MARKET xaridlarini davom ettiring.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Davom etish'))],
+        ),
+      );
+      if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const StoreHome()), (_) => false);
-    } catch (e) { if (mounted) setState(() => error = e.toString()); }
-    finally { if (mounted) setState(() => busy = false); }
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
-  @override
-  Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.symmetric(horizontal: 27, vertical: 20), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    const BrandMark(size: 55), const SizedBox(height: 35), const Text('THE EVERYDAY,\nUPGRADED.', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, height: 1.08, letterSpacing: -1.5)), const SizedBox(height: 13), const Text('Original tech essentials. Thoughtfully chosen,\ndelivered to your door.', style: TextStyle(color: muted, height: 1.5, fontSize: 15)), const SizedBox(height: 36),
-    if (!codeSent) ...[
-      Text(registering ? 'CREATE YOUR ACCOUNT' : 'SIGN IN WITH PHONE', style: const TextStyle(fontSize: 10, letterSpacing: 1.8, fontWeight: FontWeight.w800)), const SizedBox(height: 15),
-      if (registering) ...[TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Full name')), const SizedBox(height: 12)],
-      TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number', hintText: '+998 90 123 45 67', prefixIcon: Icon(Icons.phone_iphone))), const SizedBox(height: 17),
-      ElevatedButton(onPressed: busy ? null : sendCode, child: busy ? const SizedBox(width: 20,height: 20,child: CircularProgressIndicator(strokeWidth: 2,color: Colors.white)) : const Text('Continue with SMS  →')),
-      const SizedBox(height: 15), Center(child: TextButton(onPressed: () => setState(() {registering = !registering; error = null;}), child: Text(registering ? 'Already have an account? Sign in' : 'New to MEDIA MARKET? Create account', style: const TextStyle(color: ink, fontWeight: FontWeight.w600)))),
-    ] else ...[
-      Text('VERIFY ${phone.text}', style: const TextStyle(fontSize: 10, letterSpacing: 1.4, fontWeight: FontWeight.w800)), const SizedBox(height: 14), TextField(controller: code, keyboardType: TextInputType.number, maxLength: 6, decoration: const InputDecoration(labelText: '6-digit verification code', counterText: '', prefixIcon: Icon(Icons.lock_outline))), const SizedBox(height: 17), ElevatedButton(onPressed: busy ? null : verify, child: busy ? const SizedBox(width: 20,height: 20,child: CircularProgressIndicator(strokeWidth: 2,color: Colors.white)) : const Text('Verify and sign in  →')), const SizedBox(height: 8), Center(child: TextButton(onPressed: resendSeconds == 0 && !busy ? sendCode : null, child: Text(resendSeconds > 0 ? 'Resend code in ${resendSeconds}s' : 'Resend verification code'))), Center(child: TextButton(onPressed: () => setState(() {codeSent = false; code.clear();}), child: const Text('Change phone number', style: TextStyle(color: muted)))),
-    ],
-    if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: Color(0xffb3261e)))), const SizedBox(height: 39), const Center(child: Wordmark(compact: true)), const SizedBox(height: 12), const Center(child: Text('Secure phone verification · Original essentials', style: TextStyle(color: muted, fontSize: 11))),
-  ])))));
-}
 
+  void changePhone() {
+    resendTimer?.cancel();
+    statusTimer?.cancel();
+    setState(() {
+      codeSent = false;
+      code.clear();
+      challengeId = null;
+      telegramUrl = null;
+      telegramState = null;
+      error = null;
+    });
+  }
+
+  String get telegramStatusText => switch (telegramState) {
+    'waiting_start' => 'Telegram botga o‘ting va START tugmasini bosing.',
+    'waiting_contact' => 'Botdagi tugmani bosib, o‘z +998 raqamingizni ulashing.',
+    'code_sent' => 'Kod Telegram chatiga yuborildi. Kod 3 daqiqada tugaydi.',
+    'code_expired' => 'Kod muddati tugadi. Yangi kod so‘rang.',
+    'locked' => 'Ko‘p xato urinish. Vaqtincha bloklangan.',
+    _ => 'Telegram orqali tasdiq kutilmoqda. Botda START ni bosing va raqamingizni ulashing.',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 27, vertical: 20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const BrandMark(size: 55),
+                  const SizedBox(height: 35),
+                  const Text('THE EVERYDAY,\nUPGRADED.', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, height: 1.08, letterSpacing: -1.5)),
+                  const SizedBox(height: 13),
+                  const Text('Original tech essentials. Thoughtfully chosen,\ndelivered to your door.', style: TextStyle(color: muted, height: 1.5, fontSize: 15)),
+                  const SizedBox(height: 36),
+                  if (!codeSent) ...[
+                    Text(registering ? 'CREATE YOUR ACCOUNT' : 'SIGN IN WITH PHONE', style: const TextStyle(fontSize: 10, letterSpacing: 1.8, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 15),
+                    if (registering) ...[
+                      TextField(controller: name, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Full name')),
+                      const SizedBox(height: 12),
+                    ],
+                    TextField(
+                      controller: phone,
+                      keyboardType: TextInputType.phone,
+                      maxLength: 13,
+                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[+0-9]'))],
+                      decoration: const InputDecoration(labelText: 'Telefon raqami', hintText: '+998901234567', counterText: '', prefixIcon: Icon(Icons.phone_iphone)),
+                    ),
+                    const SizedBox(height: 17),
+                    ElevatedButton(
+                      onPressed: busy ? null : sendCode,
+                      child: busy
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Text('Telegram orqali davom etish  →'),
+                    ),
+                    const SizedBox(height: 15),
+                    Center(child: TextButton(
+                      onPressed: busy ? null : () => setState(() { registering = !registering; error = null; }),
+                      child: Text(registering ? 'Akkauntingiz bormi? Kirish' : 'Yangi foydalanuvchimisiz? Ro‘yxatdan o‘tish', style: const TextStyle(color: ink, fontWeight: FontWeight.w600)),
+                    )),
+                  ] else ...[
+                    Text('TELEGRAM TASDIQLASH · ${phone.text}', style: const TextStyle(fontSize: 10, letterSpacing: 1.4, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xffe7e7e3))),
+                      child: Row(children: [
+                        if (telegramState != 'code_sent' && telegramState != 'code_expired') const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: ink)) else const Icon(Icons.send_rounded, color: ink),
+                        const SizedBox(width: 11),
+                        Expanded(child: Text(telegramStatusText, style: const TextStyle(color: ink, height: 1.35, fontSize: 13))),
+                      ]),
+                    ),
+                    const SizedBox(height: 15),
+                    OutlinedButton.icon(
+                      onPressed: busy ? null : openTelegram,
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: const Text('Telegram botni ochish'),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), foregroundColor: ink),
+                    ),
+                    const SizedBox(height: 15),
+                    TextField(
+                      controller: code,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(labelText: 'Telegramdan kelgan 6 xonali kod', counterText: '', prefixIcon: Icon(Icons.lock_outline)),
+                    ),
+                    const SizedBox(height: 17),
+                    ElevatedButton(
+                      onPressed: busy ? null : verify,
+                      child: busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Kodni tasdiqlash  →'),
+                    ),
+                    const SizedBox(height: 8),
+                    Center(child: TextButton(
+                      onPressed: resendSeconds == 0 && !busy ? resendCode : null,
+                      child: Text(resendSeconds > 0 ? 'Yangi kod uchun ${resendSeconds}s kuting' : 'Telegram orqali yangi kod olish'),
+                    )),
+                    Center(child: TextButton(onPressed: busy ? null : changePhone, child: const Text('Telefon raqamini o‘zgartirish', style: TextStyle(color: muted)))),
+                  ],
+                  if (error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(error!, style: const TextStyle(color: Color(0xffb3261e)))),
+                  const SizedBox(height: 39),
+                  const Center(child: Wordmark(compact: true)),
+                  const SizedBox(height: 12),
+                  const Center(child: Text('Xavfsiz Telegram tasdiqlash · Original essentials', style: TextStyle(color: muted, fontSize: 11))),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 class StoreHome extends StatefulWidget { const StoreHome({super.key}); @override State<StoreHome> createState() => _StoreHomeState(); }
 class _StoreHomeState extends State<StoreHome> {
   int tab=0; bool loading=true, inStockOnly=false; String search=''; String? error; double? maxPrice;
@@ -94,19 +319,30 @@ class _StoreHomeState extends State<StoreHome> {
   @override void initState(){super.initState();loadAll();}
   @override void dispose(){searchController.dispose();super.dispose();}
   Future<void> loadAll() async {
-    if (!mounted) return; setState(() {loading=true; error=null;});
+    if (!mounted) return;
+    setState(() { loading = true; error = null; });
     try {
-      final results=await Future.wait([Api.instance.list('/products'),Api.instance.list('/categories'),Api.instance.request('GET','/auth/me')]);
-      products=List<Map<String,dynamic>>.from(results[0].map((e)=>Map<String,dynamic>.from(e as Map))); categories=List<Map<String,dynamic>>.from(results[1].map((e)=>Map<String,dynamic>.from(e as Map))); me=Map<String,dynamic>.from(results[2]['user'] as Map);
+      final productItems = await Api.instance.list('/products');
+      final categoryItems = await Api.instance.list('/categories');
+      final profileResult = await Api.instance.request('GET', '/auth/me');
+      products = productItems.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      categories = categoryItems.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+      me = Map<String, dynamic>.from(profileResult['user'] as Map);
       await loadPrivate();
-    } catch(e){error=e.toString();}
-    if(mounted)setState(()=>loading=false);
+    } catch (e) {
+      error = e.toString();
+    }
+    if (mounted) setState(() => loading = false);
   }
+
   Future<void> loadPrivate() async {
-    final results=await Future.wait([Api.instance.list('/favorites'),Api.instance.request('GET','/cart'),Api.instance.list('/orders')]);
-    favorites=List<Map<String,dynamic>>.from(results[0].map((e)=>Map<String,dynamic>.from(e as Map)));
-    cart=List<Map<String,dynamic>>.from((results[1]['cart']['items'] as List).map((e)=>Map<String,dynamic>.from(e as Map)));
-    orders=List<Map<String,dynamic>>.from(results[2].map((e)=>Map<String,dynamic>.from(e as Map)));
+    final favoriteItems = await Api.instance.list('/favorites');
+    final cartResult = await Api.instance.request('GET', '/cart');
+    final orderItems = await Api.instance.list('/orders');
+    favorites = favoriteItems.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    final cartData = Map<String, dynamic>.from(cartResult['cart'] as Map);
+    cart = (cartData['items'] as List).map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    orders = orderItems.map((item) => Map<String, dynamic>.from(item as Map)).toList();
   }
   Future<void> refreshPrivate() async {try{await loadPrivate();if(mounted)setState((){});}catch(e){snack(e.toString());}}
   void snack(String message){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message),behavior:SnackBarBehavior.floating));}
@@ -126,13 +362,68 @@ class _StoreHomeState extends State<StoreHome> {
       bottomNavigationBar:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),height:68,destinations:[const NavigationDestination(icon:Icon(Icons.grid_view_rounded),label:'Shop'),const NavigationDestination(icon:Icon(Icons.favorite_border),label:'Saved'),NavigationDestination(icon:Badge(isLabelVisible:cart.isNotEmpty,label:Text('${cart.length}'),child:const Icon(Icons.shopping_bag_outlined)),label:'Bag'),const NavigationDestination(icon:Icon(Icons.local_shipping_outlined),label:'Orders'),const NavigationDestination(icon:Icon(Icons.person_outline),label:'Profile')]),
     );
   }
-  Widget catalogView({bool favoritesOnly=false}) {
-    final items=visibleProducts.where((p)=>favoritesOnly?favorites.any((f)=>f['id']==p['id']):true).toList();
-    return RefreshIndicator(color:ink,onRefresh:loadAll,child:CustomScrollView(slivers:[
-      if(!favoritesOnly)SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(20,9,20,15),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('GOOD TASTE,\nGREAT GEAR.',style:TextStyle(fontSize:28,fontWeight:FontWeight.w800,height:1.05,letterSpacing:-1.1)),const SizedBox(height:8),const Text('The little things that make your tech better.',style:TextStyle(color:muted,fontSize:13)),const SizedBox(height:19),TextField(controller:searchController,onChanged:(v)=>setState(()=>search=v),decoration:const InputDecoration(hintText:'Search accessories',prefixIcon:Icon(Icons.search),contentPadding:EdgeInsets.symmetric(vertical:0))),const SizedBox(height:14),SizedBox(height:36,child:ListView(scrollDirection:Axis.horizontal,children:[_categoryChip('Everything',null),...categories.map((c)=>_categoryChip(c['name'].toString(),c['id'] as int?))])),const SizedBox(height:10),Row(children:[const Text('CURATED FOR YOU',style:TextStyle(fontSize:10,fontWeight:FontWeight.w800,letterSpacing:1.5)),const Spacer(),TextButton.icon(onPressed:showFilters,icon:const Icon(Icons.tune,size:16),label:const Text('Filter',style:TextStyle(fontSize:12)))]),])),
-      if(favoritesOnly)SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(20,22,20,12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('YOUR EDITS.',style:TextStyle(fontSize:27,fontWeight:FontWeight.w800,letterSpacing:-1)),const SizedBox(height:6),const Text('The pieces you have your eye on.',style:TextStyle(color:muted))]))),
-      if(items.isEmpty)SliverFillRemaining(hasScrollBody:false,child:Center(child:Text(favoritesOnly?'Save a few favorites to see them here.':'No products match your search.',style:const TextStyle(color:muted)))) else SliverPadding(padding:const EdgeInsets.fromLTRB(16,0,16,28),sliver:SliverGrid(delegate:SliverChildBuilderDelegate((context,index)=>ProductCard(product:items[index],favorite:favorites.any((f)=>f['id']==items[index]['id']),onOpen:()=>showProduct(items[index]),onFavorite:()=>toggleFavorite(items[index]),onAdd:()=>addToCart(items[index])),childCount:items.length),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:2,childAspectRatio:0.62,crossAxisSpacing:12,mainAxisSpacing:15))),
-    ]));
+  Widget catalogView({bool favoritesOnly = false}) {
+    final items = visibleProducts.where((product) => !favoritesOnly || favorites.any((favorite) => favorite['id'] == product['id'])).toList();
+    final slivers = <Widget>[];
+
+    if (!favoritesOnly) {
+      slivers.add(SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 9, 20, 15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('GOOD TASTE,\nGREAT GEAR.', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, height: 1.05, letterSpacing: -1.1)),
+              const SizedBox(height: 8),
+              const Text('The little things that make your tech better.', style: TextStyle(color: muted, fontSize: 13)),
+              const SizedBox(height: 19),
+              TextField(controller: searchController, onChanged: (value) => setState(() => search = value), decoration: const InputDecoration(hintText: 'Search accessories', prefixIcon: Icon(Icons.search), contentPadding: EdgeInsets.symmetric(vertical: 0))),
+              const SizedBox(height: 14),
+              SizedBox(height: 36, child: ListView(scrollDirection: Axis.horizontal, children: [_categoryChip('Everything', null), ...categories.map((category) => _categoryChip(category['name'].toString(), category['id'] as int?))])),
+              const SizedBox(height: 10),
+              Row(children: [const Text('CURATED FOR YOU', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1.5)), const Spacer(), TextButton.icon(onPressed: showFilters, icon: const Icon(Icons.tune, size: 16), label: const Text('Filter', style: TextStyle(fontSize: 12)))]),
+            ],
+          ),
+        ),
+      ));
+    } else {
+      slivers.add(SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('YOUR EDITS.', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: -1)),
+            const SizedBox(height: 6),
+            const Text('The pieces you have your eye on.', style: TextStyle(color: muted)),
+          ]),
+        ),
+      ));
+    }
+
+    if (items.isEmpty) {
+      slivers.add(SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(child: Text(favoritesOnly ? 'Save a few favorites to see them here.' : 'No products match your search.', style: const TextStyle(color: muted))),
+      ));
+    } else {
+      slivers.add(SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+        sliver: SliverGrid(
+          delegate: SliverChildBuilderDelegate(
+            (context, index) => ProductCard(
+              product: items[index],
+              favorite: favorites.any((favorite) => favorite['id'] == items[index]['id']),
+              onOpen: () => showProduct(items[index]),
+              onFavorite: () => toggleFavorite(items[index]),
+              onAdd: () => addToCart(items[index]),
+            ),
+            childCount: items.length,
+          ),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: 0.62, crossAxisSpacing: 12, mainAxisSpacing: 15),
+        ),
+      ));
+    }
+
+    return RefreshIndicator(color: ink, onRefresh: loadAll, child: CustomScrollView(slivers: slivers));
   }
   Widget _categoryChip(String label,int? id)=>Padding(padding:const EdgeInsets.only(right:7),child:ChoiceChip(label:Text(label),selected:categoryFilter==id,onSelected:(_)=>setState(()=>categoryFilter=id),visualDensity:VisualDensity.compact,backgroundColor:Colors.white,selectedColor:ink,labelStyle:TextStyle(color:categoryFilter==id?Colors.white:ink,fontSize:11,fontWeight:FontWeight.w600),side:BorderSide(color:categoryFilter==id?ink:const Color(0xffe7e7e3))));
   int? categoryFilter;

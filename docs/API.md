@@ -6,14 +6,18 @@ Base path: `/api`. JSON is used for request/response bodies except the admin ima
 
 | Method | Path | Auth | Request / response |
 |---|---|---|---|
-| POST | `/auth/otp` | No | `{phone: "+998901234567", purpose: "login"}` or `register`; returns send confirmation, TTL and resend cooldown. No OTP is returned. |
-| POST | `/auth/verify` | No | `{phone, code: "123456", purpose, full_name?}`; `full_name` is required for a new registration. Returns `{access_token, user}`. |
+| POST | `/auth/telegram/start` | No | `{phone: "+998901234567", purpose: "login"|"register", full_name?}`. Creates a short-lived one-time bot deep link and returns `{challenge_id, telegram_url, expires_in, resend_after}`. |
+| GET | `/auth/telegram/status?challenge_id=…` | No | Returns `waiting_start`, `waiting_contact`, `code_sent`, `code_expired` or `locked`; challenge ID is an opaque bearer secret. |
+| POST | `/auth/telegram/verify` | No | `{challenge_id, phone, code}`. Checks the hashed six-digit code and returns `{access_token, user}`; links the Telegram account uniquely to the verified phone account. |
+| POST | `/auth/telegram/resend` | No | `{challenge_id, phone}`. After the 60-second cooldown, invalidates the old deep link/code and returns a new `telegram_url`. The user must press Start and share their own matching contact again. |
+| POST | `/auth/otp` | No | Legacy Eskiz-only endpoint. Returns 503 while `OTP_MODE=telegram`; it does not issue a code or fake SMS in Telegram mode. |
+| POST | `/auth/verify` | No | Legacy Eskiz verification endpoint; returns 503 when `OTP_MODE=telegram`. |
 | POST | `/auth/admin-login` | No | `{phone, password}`; requires an existing, provisioned Admin record and the hash-verified password. Returns `{access_token, user}`. |
 | GET | `/auth/me` | Yes | Current account. |
 | PATCH | `/auth/me` | Yes | `{full_name}`. |
 | POST | `/auth/logout` | Yes | Revokes the JWT JTI; remove the token from the client as well. |
 
-Phone numbers use E.164 format (`+` and 8–15 digits). OTP has a configurable expiry, resend cooldown, attempt ceiling, HMAC digest at rest and one-time consumption. Local console SMS mode is only available outside production.
+Phone numbers for Telegram login must be `+998` plus nine digits. Telegram bots cannot initiate a chat by phone: the customer must open the one-time `t.me` deep link, press **Start**, then tap Telegram's `request_contact` button. The webhook accepts only `X-Telegram-Bot-Api-Secret-Token` matching `TELEGRAM_WEBHOOK_SECRET`. The contact must carry the sender's own Telegram user ID and exactly match the requested phone before the bot sends an OTP. The Telegram flow uses a random 6-digit code, HMAC-SHA256 digest at rest, 180-second expiry, 60-second resend cooldown, five attempts and a 3-minute lock. Each deep link is one-use and expires in ten minutes. Telegram identity is attached to at most one customer account. A Telegram account is not treated as proof of a phone until the user explicitly shares Telegram's own contact and the backend checks both contact owner ID and phone.
 
 ## Catalog, wishlist and cart
 
@@ -76,7 +80,8 @@ All require an administrator JWT **and** an active `Admin` database record.
 
 ## Operations
 
-- `GET /health` reports process health (actual path `/api/health`).
+- `GET /health` and `GET /api/health` return JSON process/database readiness.
+- `POST /api/telegram/webhook` is Telegram's webhook endpoint. Configure it with the Render command `flask --app wsgi telegram-set-webhook`; never call it from the Android app.
 - `GET /docs` (actual path `/api/docs`) returns a lightweight endpoint index. This Markdown file is the complete payload/behavior reference.
 - `flask --app wsgi db upgrade` applies migrations; `flask --app wsgi seed` idempotently inserts the eight starter categories; `flask --app wsgi seed-admin` provisions or updates the configured administrator.
-- Common HTTP errors: 400 invalid input, 401 absent/invalid/expired/revoked JWT, 403 role denied, 404 missing resource, 409 stock/duplicate/state conflict, 429 OTP cooldown/attempt cap, 503 missing/unavailable SMS/payment integration.
+- Common HTTP errors: 400 invalid input, 401 invalid webhook secret or JWT, 403 role denied, 404 missing resource, 409 stock/account-link/state conflict, 410 expired/consumed Telegram flow or code, 429 cooldown/attempt lock, 503 missing Telegram credentials or unavailable Bot API/payment integration.
