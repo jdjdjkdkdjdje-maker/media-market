@@ -34,11 +34,11 @@ services:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_BOT_USERNAME
-        sync: false
+        value: MediaMarketUzBot
       - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
       - key: TELEGRAM_WEBHOOK_URL
-        sync: false
+        value: https://media-market-api.onrender.com/api/telegram/webhook
       - key: OTP_TTL_SECONDS
         value: '300'
       - key: OTP_RESEND_SECONDS
