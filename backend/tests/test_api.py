@@ -38,6 +38,29 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(len(self.client.get('/api/products?q=studio').json['items']), 1)
         self.assertEqual(len(self.client.get('/api/products?in_stock=true').json['items']), 1)
 
+    def test_health_rejects_a_database_missing_model_tables(self):
+        uninitialized_app = create_app({
+            'TESTING': True,
+            'SQLALCHEMY_DATABASE_URI': 'sqlite://',
+            'SECRET_KEY': 'test-secret-that-is-long-enough-for-jwt',
+            'JWT_SECRET_KEY': 'another-test-secret-long-enough-for-jwt',
+        })
+        response = uninitialized_app.test_client().get('/health')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json['database'], 'schema_incomplete')
+        self.assertIn('user', response.json['missing_tables'])
+
+    def test_production_refuses_ephemeral_sqlite_database(self):
+        with patch.dict(os.environ, {
+            'FLASK_ENV': 'production',
+            'RENDER': 'true',
+            'DATABASE_URL': 'sqlite:///media_market.db',
+            'SECRET_KEY': 'production-secret-key-that-is-at-least-32-characters',
+            'JWT_SECRET': 'production-jwt-secret-that-is-at-least-32-characters',
+        }):
+            with self.assertRaisesRegex(RuntimeError, 'ephemeral SQLite'):
+                create_app()
+
     def test_otp_cart_checkout_history_and_logout_revocation(self):
         token=self.register(); headers={'Authorization':f'Bearer {token}'}
         added=self.client.post('/api/cart/items',headers=headers,json={'product_id':self.product.id,'quantity':2})
