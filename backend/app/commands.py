@@ -24,6 +24,17 @@ def register_commands(app):
             slug=re.sub(r'[^a-z0-9]+','-',name.lower()).strip('-')
             if not Category.query.filter_by(name=name).first(): db.session.add(Category(name=name,slug=slug))
         db.session.commit(); click.echo('Starter categories are ready.')
+    @app.cli.command('seed-catalog')
+    def seed_catalog_command():
+        """Insert the repeat-safe 2,000-item Uzbek starter assortment."""
+        from .catalog_seed import seed_catalog
+        result = seed_catalog()
+        click.echo(
+            f"Catalog seed complete: {result['products_added']} new products, "
+            f"{result['categories_added']} new categories; "
+            f"{result['seeded_target']} catalog items are defined. Existing rows were kept."
+        )
+
     @app.cli.command('seed-admin')
     def seed_admin():
         phone=os.getenv('ADMIN_PHONE'); password=os.getenv('ADMIN_PASSWORD')

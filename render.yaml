@@ -5,7 +5,7 @@ services:
     rootDir: backend
     plan: starter
     buildCommand: pip install -r requirements.txt
-    preDeployCommand: bash render_migrate.sh && flask --app wsgi seed && flask --app wsgi seed-admin
+    preDeployCommand: bash render_migrate.sh && flask --app wsgi seed && flask --app wsgi seed-catalog && flask --app wsgi seed-admin
     startCommand: bash render_migrate.sh && flask --app wsgi telegram-set-webhook && gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 'wsgi:app'
     healthCheckPath: /health
     disk:

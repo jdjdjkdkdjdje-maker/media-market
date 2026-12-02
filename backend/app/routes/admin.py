@@ -21,7 +21,22 @@ def stats():
 @bp.get('/products')
 @jwt_required()
 @admin_required
-def list_products(): return jsonify(items=[p.public() for p in Product.query.order_by(Product.id.desc()).all()])
+def list_products():
+    query=Product.query
+    q=request.args.get('q','').strip()
+    if q: query=query.filter(or_(Product.name.ilike(f'%{q}%'), Product.description.ilike(f'%{q}%')))
+    product_id=request.args.get('id')
+    if product_id:
+        try: query=query.filter(Product.id==int(product_id))
+        except (TypeError,ValueError): return jsonify(error='Invalid product id'),400
+    try:
+        page=max(1,int(request.args.get('page',1)))
+        per_page=min(100,max(1,int(request.args.get('per_page',50))))
+    except (TypeError,ValueError):
+        return jsonify(error='Invalid pagination parameters'),400
+    total=query.count()
+    items=query.order_by(Product.id.desc()).offset((page-1)*per_page).limit(per_page).all()
+    return jsonify(items=[p.public() for p in items], page=page, per_page=per_page, total=total, pages=(total+per_page-1)//per_page)
 
 @bp.post('/products')
 @jwt_required()
@@ -54,6 +69,17 @@ def save_product(product,data):
     product.image_url=str(data.get('image_url', product.image_url if product.id else ''))[:600]
     product.active=bool(data.get('active', product.active if product.id else True))
     db.session.add(product); db.session.commit(); return jsonify(product=product.public()),201
+
+@bp.patch('/products/<int:pid>/visibility')
+@jwt_required()
+@admin_required
+def set_product_visibility(pid):
+    product=Product.query.get_or_404(pid)
+    data=request.get_json(silent=True) or {}
+    if not isinstance(data.get('active'),bool): return jsonify(error='Active must be true or false'),400
+    product.active=data['active']
+    db.session.commit()
+    return jsonify(product=product.public())
 
 @bp.delete('/products/<int:pid>')
 @jwt_required()
