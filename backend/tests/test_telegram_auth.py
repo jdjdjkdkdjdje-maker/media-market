@@ -121,15 +121,15 @@ class TelegramAuthTest(unittest.TestCase):
     def test_official_webhook_registration_checks_bot_and_exact_https_url(self):
         from app.telegram import configure_webhook
         with patch.dict(os.environ, {
-            'TELEGRAM_WEBHOOK_URL': 'https://media-market-api.onrender.com/api/telegram/webhook',
+            'TELEGRAM_WEBHOOK_URL': 'https://media-market-qjky.onrender.com/api/telegram/webhook',
         }):
             self.telegram_api.side_effect = [
                 {'username': 'MediaMarketUzBot'},
                 True,
-                {'url': 'https://media-market-api.onrender.com/api/telegram/webhook'},
+                {'url': 'https://media-market-qjky.onrender.com/api/telegram/webhook'},
             ]
             info = configure_webhook()
-        self.assertEqual(info['url'], 'https://media-market-api.onrender.com/api/telegram/webhook')
+        self.assertEqual(info['url'], 'https://media-market-qjky.onrender.com/api/telegram/webhook')
         set_webhook = self.telegram_api.call_args_list[1]
         self.assertEqual(set_webhook.args[0], 'setWebhook')
         self.assertEqual(set_webhook.args[1]['secret_token'], os.environ['TELEGRAM_WEBHOOK_SECRET'])

@@ -13,7 +13,7 @@ class ApiException implements Exception {
 class Api {
   Api._();
   static final Api instance = Api._();
-  static const baseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'https://media-market-api.onrender.com');
+  static const baseUrl = String.fromEnvironment('API_BASE_URL', defaultValue: 'https://media-market-qjky.onrender.com');
   static const _secureStorage = FlutterSecureStorage();
   String? _token;
   String? get token => _token;
@@ -35,7 +35,22 @@ class Api {
 
   Future<Map<String, dynamic>> request(String method, String path,
       {Map<String, dynamic>? body, Map<String, String>? query}) async {
-    final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
+    late final Uri uri;
+    try {
+      final baseUri = Uri.parse(baseUrl);
+      final normalizedPath = path.startsWith('/') ? path : '/$path';
+      final basePath = baseUri.path.replaceFirst(RegExp(r'/$'), '');
+      final hasApiPrefix = basePath == '/api' || basePath.endsWith('/api');
+      final requestPath = hasApiPrefix ? '$basePath$normalizedPath' : '$basePath/api$normalizedPath';
+      uri = baseUri.replace(path: requestPath, queryParameters: query);
+      final localHost = const {'localhost', '127.0.0.1', '10.0.2.2'}.contains(uri.host.toLowerCase());
+      final secureOrigin = uri.scheme == 'https' || (uri.scheme == 'http' && localHost);
+      if (!secureOrigin || uri.host.isEmpty) {
+        throw const FormatException('API URL must use HTTPS and include a host (HTTP is allowed only for local development)');
+      }
+    } on FormatException {
+      throw ApiException('API manzil noto‘g‘ri: $baseUrl. HTTPS server manzilini tekshiring.');
+    }
     final headers = <String, String>{'Accept': 'application/json'};
     if (body != null) headers['Content-Type'] = 'application/json';
     if (_token != null) headers['Authorization'] = 'Bearer $_token';
@@ -56,7 +71,7 @@ class Api {
           break;
       }
     } catch (_) {
-      throw ApiException('Tarmoqqa ulanib bo‘lmadi. Internet va API manzilini tekshiring.');
+      throw ApiException('Serverga ulanib bo‘lmadi: $baseUrl. Internet, HTTPS va Render API manzilini tekshiring.');
     }
     Map<String, dynamic> decoded;
     try {
