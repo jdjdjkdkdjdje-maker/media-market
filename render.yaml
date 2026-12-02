@@ -13,10 +13,10 @@ services:
       mountPath: /opt/render/project/src/backend/uploads
       sizeGB: 1
     envVars:
+      # Set this non-sync value in the Render dashboard to the Neon connection URI.
+      # The existing Render-managed database resource below is retained, not deleted.
       - key: DATABASE_URL
-        fromDatabase:
-          name: media-market-db
-          property: connectionString
+        sync: false
       - key: FLASK_ENV
         value: production
       - key: PYTHON_VERSION

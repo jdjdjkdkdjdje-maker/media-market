@@ -3,7 +3,8 @@ import os
 import re
 import unittest
 from unittest.mock import patch
-from app import create_app
+from sqlalchemy import create_engine
+from app import create_app, normalize_database_url
 from app.models import db, Category, Product, User, Admin, Order, Payment
 
 class FakeSms:
@@ -60,6 +61,19 @@ class ApiTest(unittest.TestCase):
         }):
             with self.assertRaisesRegex(RuntimeError, 'ephemeral SQLite'):
                 create_app()
+
+    def test_neon_database_url_uses_psycopg3_and_keeps_ssl_options(self):
+        neon_url = 'postgresql://neon_user:fake-test-password@ep-example.neon.tech/media_market?sslmode=require'
+        normalized = normalize_database_url(neon_url)
+        self.assertEqual(
+            normalized,
+            'postgresql+psycopg://neon_user:fake-test-password@ep-example.neon.tech/media_market?sslmode=require',
+        )
+        self.assertEqual(normalize_database_url(normalized), normalized)
+        engine = create_engine(normalized)
+        self.assertEqual(engine.dialect.driver, 'psycopg')
+        self.assertEqual(engine.url.query['sslmode'], 'require')
+        engine.dispose()
 
     def test_otp_cart_checkout_history_and_logout_revocation(self):
         token=self.register(); headers={'Authorization':f'Bearer {token}'}
