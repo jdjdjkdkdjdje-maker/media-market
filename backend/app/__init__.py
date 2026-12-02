@@ -14,6 +14,15 @@ jwt = JWTManager()
 migrate = Migrate()
 
 
+def normalize_database_url(database_url):
+    """Use Psycopg 3 for PostgreSQL URLs, including Neon connection strings."""
+    if database_url.startswith('postgres://'):
+        return database_url.replace('postgres://', 'postgresql+psycopg://', 1)
+    if database_url.startswith('postgresql://'):
+        return database_url.replace('postgresql://', 'postgresql+psycopg://', 1)
+    return database_url
+
+
 def create_app(test_config=None):
     app = Flask(__name__)
     database_url = os.getenv('DATABASE_URL') or 'sqlite:///media_market.db'
@@ -21,10 +30,7 @@ def create_app(test_config=None):
         os.getenv('FLASK_ENV', '').lower() == 'production'
         or os.getenv('RENDER', '').lower() == 'true'
     )
-    if database_url.startswith('postgres://'):
-        database_url = database_url.replace('postgres://', 'postgresql+psycopg://', 1)
-    elif database_url.startswith('postgresql://'):
-        database_url = database_url.replace('postgresql://', 'postgresql+psycopg://', 1)
+    database_url = normalize_database_url(database_url)
     if production:
         secret = os.getenv('SECRET_KEY', '')
         jwt_secret = os.getenv('JWT_SECRET', '')
