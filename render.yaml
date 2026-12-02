@@ -5,8 +5,8 @@ services:
     rootDir: backend
     plan: starter
     buildCommand: pip install -r requirements.txt
-    preDeployCommand: flask --app wsgi db upgrade && flask --app wsgi seed && flask --app wsgi seed-admin
-    startCommand: flask --app wsgi db upgrade && flask --app wsgi telegram-set-webhook && gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 'wsgi:app'
+    preDeployCommand: bash render_migrate.sh && flask --app wsgi seed && flask --app wsgi seed-admin
+    startCommand: bash render_migrate.sh && flask --app wsgi telegram-set-webhook && gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 'wsgi:app'
     healthCheckPath: /health
     disk:
       name: media-market-uploads
@@ -19,6 +19,8 @@ services:
         sync: false
       - key: FLASK_ENV
         value: production
+      - key: FLASK_APP
+        value: wsgi
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: SECRET_KEY
