@@ -14,7 +14,7 @@ class TelegramAuthTest(unittest.TestCase):
     def setUp(self):
         self.env = patch.dict(os.environ, {
             'TELEGRAM_BOT_TOKEN': '123456:server-test-token-never-returned-to-client',
-            'TELEGRAM_BOT_USERNAME': 'MediaMarketTestBot',
+            'TELEGRAM_BOT_USERNAME': 'MediaMarketUzBot',
             'TELEGRAM_WEBHOOK_SECRET': 'test_webhook_secret_0123456789_abcdef',
             'OTP_MODE': 'telegram',
         })
@@ -50,6 +50,7 @@ class TelegramAuthTest(unittest.TestCase):
         url = urlparse(response.json['telegram_url'])
         token = parse_qs(url.query)['start'][0]
         self.assertEqual(url.netloc, 't.me')
+        self.assertEqual(url.path, '/MediaMarketUzBot')
         return response.json['challenge_id'], token
 
     def webhook(self, message):
@@ -123,7 +124,7 @@ class TelegramAuthTest(unittest.TestCase):
             'TELEGRAM_WEBHOOK_URL': 'https://media-market-api.onrender.com/api/telegram/webhook',
         }):
             self.telegram_api.side_effect = [
-                {'username': 'MediaMarketTestBot'},
+                {'username': 'MediaMarketUzBot'},
                 True,
                 {'url': 'https://media-market-api.onrender.com/api/telegram/webhook'},
             ]
