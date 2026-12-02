@@ -30,8 +30,8 @@ A full-stack accessories storefront: Flutter/Android customer app, Flask REST AP
 
 - **Android customer app:** animated brand launch, phone registration/login, six-digit OTP UI and resend timer, secure local token storage, catalog search/category/stock/price filters, product details and stock, favorites, bag quantities/removal/totals, saved delivery addresses, checkout, order history/status/payment tracking, profile editing and logout/revocation.
 - **Flask API:** versioned-by-prefix REST routes for auth/profile, products/categories, addresses, cart, favorites, orders, payments, admin and health. Bearer JWT authentication, administrator role checks, password hashing for admin provisioning, validation, JSON errors, CORS configuration and request size limits.
-- **Relational database:** User, Admin, Product, Category, ProductImage, Cart, CartItem, Favorite, Address, Order, OrderItem, Payment, OTPVerification and RevokedToken. Alembic migrations ship in `backend/migrations/`; Postgres is the deployment database and SQLite is convenient for local work. Checkout locks the cart and decrements stock conditionally to avoid overselling.
-- **SMS:** `SmsProvider` abstraction, explicit local console provider, and Eskiz API provider; short-lived HMAC-digested OTPs, one-time use, expiry, resend cooldown and attempt caps. The code is never returned in an API response.
+- **Relational database:** User (unique optional Telegram identity), Admin, Product, Category, ProductImage, Cart, CartItem, Favorite, Address, Order, OrderItem, Payment, OTPVerification, TelegramAuthChallenge and RevokedToken. Alembic migrations ship in `backend/migrations/`; Postgres is the deployment database and SQLite is convenient for local work. Checkout locks the cart and decrements stock conditionally to avoid overselling.
+- **Telegram authentication:** one-use bot deep links, a webhook guarded by Telegram's secret-token header, explicit own-contact sharing and phone match, Telegram-account-to-customer uniqueness, HMAC-digested six-digit OTPs, 3-minute expiry, 60-second resend cooldown, five attempts and a temporary lock. `OTP_MODE=telegram` disables the old SMS endpoint; Eskiz integration remains available but unused unless explicitly selected.
 - **Payments:** Payme checkout link and authenticated JSON-RPC callback; Click hosted-checkout parameters plus signature-verified prepare/complete callbacks. Provider transaction IDs are unique/idempotent. Orders become paid **only** after a valid provider callback. Missing merchant setup returns a clear service error.
 - **Admin web dashboard:** independent admin sign-in; customer/product/order/revenue KPIs; product create/edit/archive, stock/price/category controls and image uploads; category CRUD; searchable/filterable orders, customer/delivery details and order status changes. Payment settlement cannot be manually forged as `paid`.
 - **Deployment/CI:** Render blueprint for web service, PostgreSQL and persistent image disk; Gunicorn; GitHub Actions analyzer/release APK workflow with downloadable artifact.
@@ -49,7 +49,7 @@ pip install -r requirements.txt
 cp backend/.env.example backend/.env
 ```
 
-Set `SECRET_KEY`, `JWT_SECRET`, `ADMIN_PHONE`, and a unique `ADMIN_PASSWORD` of at least 12 characters in `backend/.env`. For local OTP testing use `OTP_MODE=console` and `FLASK_ENV=development`; the development provider prints the one-time code to the API terminal, never to the HTTP response. Do not use console mode in production. To enable real delivery use `OTP_MODE=eskiz` and valid Eskiz credentials.
+Set `SECRET_KEY`, `JWT_SECRET`, `ADMIN_PHONE`, and a unique `ADMIN_PASSWORD` of at least 12 characters in `backend/.env`. The supported default authentication mode is `OTP_MODE=telegram`; the Telegram bot token is server-only and the bot sends a code only after the user presses Start and explicitly shares their own matching contact. The backend rejects the legacy SMS OTP endpoint while Telegram mode is active. Eskiz remains available as a separately configured alternative only if you intentionally switch `OTP_MODE=eskiz`; console OTP is development-only and is not used by this Telegram flow.
 
 ```bash
 cd backend
@@ -61,7 +61,7 @@ flask --app wsgi seed-admin
 flask --app wsgi run --host 0.0.0.0 --port 5000
 ```
 
-The default development database is SQLite in Flask's instance directory. Use a PostgreSQL `DATABASE_URL` to develop against Postgres. Migration changes should be generated from `backend/` with `flask --app wsgi db migrate -m "describe change"`, reviewed, and committed; do not use `create_all()` as a production migration strategy.
+The default development database is SQLite in Flask's instance directory. Use a PostgreSQL `DATABASE_URL` to develop against Postgres. Migration changes should be generated from `backend/` with `flask --app wsgi db migrate -m "describe change"`, reviewed, and committed; do not use `create_all()` as a production migration strategy. For a live Telegram webhook, configure the public HTTPS URL and run `flask --app wsgi telegram-set-webhook`; the Render start command runs and verifies this automatically. Localhost webhooks are not publicly reachable by Telegram.
 
 - Store API: `http://127.0.0.1:5000/api`
 - Health: `http://127.0.0.1:5000/api/health`
@@ -96,7 +96,7 @@ The release APK is an installable debug-key-signed build for CI/testing. Before 
 ## Render deployment
 
 1. Create a Render Blueprint from this repository and review `render.yaml`. It declares `media-market-api`, a managed PostgreSQL database, a persistent disk for uploaded product images, Gunicorn startup, health checks and Alembic pre-deploy migrations.
-2. Before the first successful deploy, set the required unsynced service variables `ADMIN_PHONE` and `ADMIN_PASSWORD` (12+ chars) in Render. Add Eskiz and Payme/Click credentials only when those provider services are enabled. Render generates distinct `SECRET_KEY` and `JWT_SECRET` values. The deploy hook runs migrations, seeds the eight Uzbek starter categories, and provisions/updates the admin using a **hashed** password.
+2. Before the first successful deploy, set the unsynced service variables `ADMIN_PHONE`, `ADMIN_PASSWORD` (12+ chars), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, and `TELEGRAM_WEBHOOK_URL` in Render. Set the webhook URL to `https://YOUR-SERVICE.onrender.com/api/telegram/webhook`. Render generates distinct `SECRET_KEY` and `JWT_SECRET` values. The pre-deploy command runs migrations, seeds the eight Uzbek starter categories, and provisions/updates the admin using a **hashed** password. Set Render's Root Directory to `backend`; the Start Command is `flask --app app:create_app telegram-set-webhook && gunicorn --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120 'app:create_app()'`. This calls the existing Flask factory in `app/__init__.py` directly.
 3. The `render.yaml` service is `media-market-api`; its default URL is usually `https://media-market-api.onrender.com`. Use the actual URL shown in the Render dashboard if it differs. Set `CORS_ORIGINS` to the admin/customer web origins you operate (the mobile application does not rely on browser CORS). `*` is the blueprint default for the public mobile API; narrow it when embedding web clients.
 4. Open `https://YOUR-SERVICE.onrender.com/admin` and sign in with the provisioned administrator phone/password. Product uploads are stored on the configured persistent disk and served under `/uploads/`.
 
@@ -110,13 +110,27 @@ The release APK is an installable debug-key-signed build for CI/testing. Before 
 | `FLASK_ENV` | Set to `production` on Render; use `development` locally. |
 | `CORS_ORIGINS` | Comma-separated browser origins; configure for your web clients. |
 | `ADMIN_PHONE`, `ADMIN_PASSWORD` | Bootstrap administrator credentials. Password must be 12+ characters; stored in the database as a Werkzeug password hash. |
-| `OTP_MODE` | `console` only for local development, or `eskiz` for real SMS. |
-| `OTP_TTL_SECONDS`, `OTP_RESEND_SECONDS`, `OTP_MAX_ATTEMPTS` | OTP lifetime (default 300), cooldown (60), and attempts per code (5). |
-| `ESKIZ_EMAIL`, `ESKIZ_PASSWORD`, `ESKIZ_FROM` | Eskiz credentials and approved sender ID. Required for `OTP_MODE=eskiz`. |
+| `OTP_MODE` | `telegram` is the configured default; legacy SMS OTP is disabled in this mode. `eskiz` remains an optional alternative; `console` is development-only. |
+| `TELEGRAM_BOT_TOKEN` | BotFather token; server-only Render secret, never add to Flutter, Git, or Actions variables. |
+| `TELEGRAM_BOT_USERNAME` | Bot username without `@`; `/start` links use this account. |
+| `TELEGRAM_WEBHOOK_SECRET` | Random secret of 32–256 letters, digits, `_` or `-`; Telegram sends it in `X-Telegram-Bot-Api-Secret-Token`. |
+| `TELEGRAM_WEBHOOK_URL` | Public HTTPS URL ending in `/api/telegram/webhook`; `telegram-set-webhook` registers and verifies it on service startup. |
+| `OTP_TTL_SECONDS`, `OTP_RESEND_SECONDS`, `OTP_MAX_ATTEMPTS` | Legacy Eskiz OTP configuration. Telegram OTP uses fixed 180-second code expiry, 60-second resend cooldown and five wrong attempts followed by a 3-minute lock. |
+| `ESKIZ_EMAIL`, `ESKIZ_PASSWORD`, `ESKIZ_FROM` | Retained for the optional Eskiz provider only; not needed when `OTP_MODE=telegram`. |
 | `PAYME_MERCHANT_ID`, `PAYME_SECRET_KEY`, `PAYME_TEST_MODE` | Payme merchant identifier, callback Basic-auth secret and sandbox/live selector. Never ship these to Android. |
 | `CLICK_MERCHANT_ID`, `CLICK_SERVICE_ID`, `CLICK_SECRET_KEY` | Click merchant/service credentials used to validate signed callbacks. |
 | `CLICK_TEST_MODE`, `CLICK_CHECKOUT_URL` | In test mode, supply the sandbox checkout URL issued by Click. Live mode uses Click hosted checkout unless a URL is explicitly supplied. No guessed sandbox URL is used. |
 | `UPLOAD_FOLDER` | Optional image storage location; Render defaults to `uploads` on the mounted persistent disk. |
+
+## Telegram OTP flow and webhook
+
+The app starts a Telegram challenge at `POST /api/auth/telegram/start` and launches a one-time `https://t.me/BOT?start=...` link. The customer must press **Start** and then Telegram's **share my phone** button. The backend accepts only a contact whose `user_id` equals the webhook sender and whose phone exactly matches the `+998` number entered in the app; only then does it send a real six-digit code through Bot API `sendMessage`. Telegram account IDs are uniquely linked to customer accounts after OTP verification. The bot cannot send messages just from a phone number, and no code is generated/delivered by SMS in `OTP_MODE=telegram`.
+
+A Telegram contact is an explicit proof that the logged-in Telegram account shares the requested phone according to Telegram; it is not a separate carrier/SIM verification. If a stronger phone ownership proof is required beyond Telegram's own contact identity, a separate verified phone provider is necessary. The backend never assumes phone ownership from the Telegram username or user ID alone.
+
+`POST /api/auth/telegram/resend` invalidates the old link/code after the 60-second cooldown and returns a new one-use bot link. The user must press Start and share their own contact again. `GET /api/auth/telegram/status` powers the app's waiting indicator. Codes are HMAC-digested in PostgreSQL, expire in 180 seconds and allow five attempts before a temporary lock. The webhook rejects requests unless Telegram's `X-Telegram-Bot-Api-Secret-Token` header matches the server-only `TELEGRAM_WEBHOOK_SECRET`.
+
+Create the bot in BotFather. In Render → service → Environment, add `TELEGRAM_BOT_TOKEN` and the bot username (without `@`); do not place the token in Flutter, Git, or GitHub Actions variables. Generate the webhook secret locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`, store it as `TELEGRAM_WEBHOOK_SECRET`, and set `TELEGRAM_WEBHOOK_URL` to the exact HTTPS endpoint. On startup, the service calls `getMe`, `setWebhook`, then `getWebhookInfo`; startup fails closed if the token, username, URL or webhook registration is invalid. The code does not contain a real bot token, so completing those Render settings is required before live Telegram OTP can operate.
 
 ## Payme and Click setup
 
