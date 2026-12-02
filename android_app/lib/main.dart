@@ -772,7 +772,7 @@ class _StoreHomeState extends State<StoreHome> {
           const SizedBox(height: 4),
           const Text('Narx oralig‘i va mavjudlikni tanlang.', style: TextStyle(color: muted, fontSize: 13)),
           const SizedBox(height: 12),
-          SwitchListTile(contentPadding: EdgeInsets.zero, activeColor: leaf, value: draftStock, title: const Text('Faqat omborda borlari'), onChanged: (value) => setSheetState(() => draftStock = value)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, activeThumbColor: leaf, value: draftStock, title: const Text('Faqat omborda borlari'), onChanged: (value) => setSheetState(() => draftStock = value)),
           Text('Narx: ${money(draftMin)} — ${draftMax >= 50000000 ? 'istalgan' : money(draftMax)}', style: const TextStyle(fontWeight: FontWeight.w700)),
           RangeSlider(
             values: RangeValues(draftMin, draftMax), min: 0, max: 50000000, divisions: 100,
