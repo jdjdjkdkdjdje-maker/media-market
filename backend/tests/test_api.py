@@ -130,4 +130,28 @@ class ApiTest(unittest.TestCase):
         response=self.client.get('/api/admin/stats',headers={'Authorization':f'Bearer {admin_token}'})
         self.assertEqual(response.status_code,200); self.assertEqual(response.json['products'],1)
 
+    def test_customer_registration_and_admin_search_use_user_table(self):
+        customer_token=self.register()
+        customer_headers={'Authorization':f'Bearer {customer_token}'}
+        self.client.post('/api/cart/items',headers=customer_headers,json={'product_id':self.product.id,'quantity':1})
+        order=self.client.post('/api/orders',headers=customer_headers,json={
+            'recipient':'Test Shopper','phone':self.phone,'delivery_address':'Tashkent',
+        })
+        self.assertEqual(order.status_code,201)
+
+        admin=User(phone='+998901111111',full_name='Admin',role='admin')
+        admin.set_password('A-long-secure-password!')
+        db.session.add(admin); db.session.flush(); db.session.add(Admin(user_id=admin.id)); db.session.commit()
+        with patch.dict(os.environ,{'ADMIN_PHONE':admin.phone,'ADMIN_PASSWORD':'A-long-secure-password!'}):
+            login=self.client.post('/api/auth/admin-login',json={
+                'phone':admin.phone,'password':'A-long-secure-password!',
+            })
+        self.assertEqual(login.status_code,200)
+        result=self.client.get('/api/admin/orders?q=Test%20Shopper',headers={
+            'Authorization':f"Bearer {login.json['access_token']}",
+        })
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(len(result.json['items']),1)
+        self.assertEqual(result.json['items'][0]['customer']['phone'],self.phone)
+
 if __name__ == '__main__': unittest.main()
