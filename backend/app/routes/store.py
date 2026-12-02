@@ -34,14 +34,36 @@ def products():
     try:
         if request.args.get('min_price'):
             minimum=Decimal(request.args['min_price'])
-            if not minimum.is_finite() or minimum<0: return jsonify(error='Price filters must be finite and non-negative'),400
+            if not minimum.is_finite() or minimum<0: return jsonify(error='Narx filtri manfiy yoki cheksiz bo‘lishi mumkin emas'),400
             query=query.filter(Product.price >= minimum)
         if request.args.get('max_price'):
             maximum=Decimal(request.args['max_price'])
-            if not maximum.is_finite() or maximum<0: return jsonify(error='Price filters must be finite and non-negative'),400
+            if not maximum.is_finite() or maximum<0: return jsonify(error='Narx filtri manfiy yoki cheksiz bo‘lishi mumkin emas'),400
             query=query.filter(Product.price <= maximum)
-    except (InvalidOperation, ValueError, TypeError): return jsonify(error='Price filter must be a number'), 400
-    return jsonify(items=[p.public() for p in query.order_by(Product.created_at.desc()).all()])
+    except (InvalidOperation, ValueError, TypeError): return jsonify(error='Narx filtri son bo‘lishi kerak'), 400
+    try:
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 24))
+    except (TypeError, ValueError):
+        return jsonify(error='Sahifa raqami va hajmi butun son bo‘lishi kerak'), 400
+    if page < 1 or per_page < 1 or per_page > 60:
+        return jsonify(error='Sahifa 1 dan, sahifa hajmi esa 1 dan 60 tagacha bo‘lishi kerak'), 400
+    sort = request.args.get('sort', 'newest')
+    if sort == 'price_asc':
+        ordering = (Product.price.asc(), Product.id.asc())
+    elif sort == 'price_desc':
+        ordering = (Product.price.desc(), Product.id.desc())
+    elif sort == 'name_asc':
+        ordering = (Product.name.asc(), Product.id.asc())
+    else:
+        ordering = (Product.created_at.desc(), Product.id.desc())
+    total = query.count()
+    rows = query.order_by(*ordering).offset((page - 1) * per_page).limit(per_page).all()
+    pages = (total + per_page - 1) // per_page
+    return jsonify(
+        items=[product.public() for product in rows],
+        pagination={'page': page, 'per_page': per_page, 'total': total, 'pages': pages, 'has_more': page < pages},
+    )
 
 @bp.get('/products/<int:product_id>')
 def product_detail(product_id):

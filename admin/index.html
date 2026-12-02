@@ -1,1 +1,46 @@
-<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101010"><title>MEDIA MARKET · Admin</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/admin/styles.css"></head><body><div id="login" class="login-shell"><section class="login-card"><div class="brand-mark">M<span>·</span></div><p class="eyebrow">MEDIA MARKET · CONTROL</p><h1>Admin portal</h1><p class="muted">Sign in with your provisioned administrator account.</p><form id="login-form"><label>Phone number<input name="phone" type="tel" placeholder="+998901234567" required></label><label>Password<input name="password" type="password" required minlength="12"></label><button class="button primary wide">Sign in <span>↗</span></button><p id="login-error" class="error"></p></form></section></div><div id="app" class="layout hidden"><aside class="sidebar"><div class="brand"><div class="brand-mark">M<span>·</span></div><div><b>MEDIA</b><small>MARKET / ADMIN</small></div></div><nav id="nav"><button class="nav-item active" data-page="overview">◈ <span>Overview</span></button><button class="nav-item" data-page="products">▦ <span>Products</span></button><button class="nav-item" data-page="categories">◫ <span>Categories</span></button><button class="nav-item" data-page="orders">↗ <span>Orders</span></button></nav><div class="sidebar-bottom"><span class="online-dot"></span> Store services connected<button id="logout" class="nav-item">↪ <span>Sign out</span></button></div></aside><main class="main"><header class="topbar"><div><div class="eyebrow">STORE OPERATIONS</div><h2 id="page-title">Overview</h2></div><div class="top-meta"><span class="live-pill">● LIVE</span><span class="avatar">MM</span></div></header><div id="toast" class="toast"></div><section id="view"></section></main></div><script src="/admin/app.js" defer></script></body></html>
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12362d">
+  <title>MEDIA MARKET · Boshqaruv</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/admin/styles.css">
+</head>
+<body>
+  <div id="login" class="login-shell">
+    <section class="login-card">
+      <div class="brand-mark">M<span>·</span></div>
+      <p class="eyebrow">MEDIA MARKET · BOSHQARUV</p>
+      <h1>Administrator kirishi</h1>
+      <p class="muted">Boshqaruv paneliga administrator hisobingiz orqali kiring.</p>
+      <form id="login-form">
+        <label>Telefon raqami<input name="phone" type="tel" placeholder="+998901234567" required></label>
+        <label>Parol<input name="password" type="password" required minlength="12"></label>
+        <button class="button primary wide">Kirish <span>↗</span></button>
+        <p id="login-error" class="error" aria-live="polite"></p>
+      </form>
+    </section>
+  </div>
+  <div id="app" class="layout hidden">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">M<span>·</span></div><div><b>MEDIA</b><small>MARKET / BOSHQARUV</small></div></div>
+      <nav id="nav" aria-label="Asosiy menyu">
+        <button class="nav-item active" data-page="overview">◈ <span>Umumiy ko‘rinish</span></button>
+        <button class="nav-item" data-page="products">▦ <span>Mahsulotlar</span></button>
+        <button class="nav-item" data-page="categories">◫ <span>Kategoriyalar</span></button>
+        <button class="nav-item" data-page="orders">↗ <span>Buyurtmalar</span></button>
+      </nav>
+      <div class="sidebar-bottom"><span class="online-dot"></span> Do‘kon xizmatlari ulangan<button id="logout" class="nav-item">↪ <span>Hisobdan chiqish</span></button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div><div class="eyebrow">DO‘KON BOSHQARUVI</div><h2 id="page-title">Umumiy ko‘rinish</h2></div><div class="top-meta"><span class="live-pill">● ONLAYN</span><span class="avatar">MM</span></div></header>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <section id="view"></section>
+    </main>
+  </div>
+  <script src="/admin/app.js" defer></script>
+</body>
+</html>

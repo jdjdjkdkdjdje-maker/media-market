@@ -38,6 +38,29 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(len(self.client.get('/api/categories').json['items']), 1)
         self.assertEqual(len(self.client.get('/api/products?q=studio').json['items']), 1)
         self.assertEqual(len(self.client.get('/api/products?in_stock=true').json['items']), 1)
+        first_page = self.client.get('/api/products?page=1&per_page=1').json
+        self.assertEqual(len(first_page['items']), 1)
+        self.assertEqual(first_page['pagination']['total'], 1)
+        self.assertFalse(first_page['pagination']['has_more'])
+
+    def test_repeat_safe_catalog_seed_creates_two_thousand_searchable_products(self):
+        before = Product.query.count()
+        runner = self.app.test_cli_runner()
+        first = runner.invoke(args=['seed-catalog'])
+        self.assertEqual(first.exit_code, 0, first.output)
+        self.assertEqual(Product.query.count(), before + 2000)
+
+        first_page = self.client.get('/api/products?page=1&per_page=24').json
+        self.assertEqual(len(first_page['items']), 24)
+        self.assertEqual(first_page['pagination']['total'], before + 2000)
+        self.assertTrue(first_page['pagination']['has_more'])
+        results = self.client.get('/api/products?q=Apple%20iPhone%2015&per_page=60').json
+        self.assertEqual(results['pagination']['total'], 10)
+        self.assertTrue(all('Apple iPhone 15' in row['name'] for row in results['items']))
+
+        second = runner.invoke(args=['seed-catalog'])
+        self.assertEqual(second.exit_code, 0, second.output)
+        self.assertEqual(Product.query.count(), before + 2000)
 
     def test_health_rejects_a_database_missing_model_tables(self):
         uninitialized_app = create_app({
@@ -141,8 +164,19 @@ class ApiTest(unittest.TestCase):
             login=self.client.post('/api/auth/admin-login',json={'phone':user.phone,'password':'A-long-secure-password!'})
             self.assertEqual(login.status_code,200)
             admin_token=login.json['access_token']
-        response=self.client.get('/api/admin/stats',headers={'Authorization':f'Bearer {admin_token}'})
+        headers={'Authorization':f'Bearer {admin_token}'}
+        response=self.client.get('/api/admin/stats',headers=headers)
         self.assertEqual(response.status_code,200); self.assertEqual(response.json['products'],1)
+        listing=self.client.get('/api/admin/products?page=1&per_page=1&q=Studio',headers=headers)
+        self.assertEqual(listing.status_code,200)
+        self.assertEqual(listing.json['total'],1)
+        self.assertEqual(listing.json['items'][0]['name'],'Studio Buds')
+        hidden=self.client.patch(f'/api/admin/products/{self.product.id}/visibility',headers=headers,json={'active':False})
+        self.assertEqual(hidden.status_code,200)
+        self.assertFalse(hidden.json['product']['active'])
+        visible=self.client.patch(f'/api/admin/products/{self.product.id}/visibility',headers=headers,json={'active':True})
+        self.assertEqual(visible.status_code,200)
+        self.assertTrue(visible.json['product']['active'])
 
     def test_customer_registration_and_admin_search_use_user_table(self):
         customer_token=self.register()
